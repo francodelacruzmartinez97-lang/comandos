@@ -1,0 +1,229 @@
+-- ============================================================
+-- ACTIVIDAD: FUNCIONES Y PROCEDIMIENTOS EN POSTGRESQL
+-- Gestión de clientes y transacciones
+-- ============================================================
+
+
+-- ============================================================
+-- PARTE 1: CREACIÓN DE LA TABLA
+-- ============================================================
+
+DROP TABLE IF EXISTS customers CASCADE;
+
+CREATE TABLE customers (
+    id_user SERIAL PRIMARY KEY,
+    fname VARCHAR NOT NULL,
+    lname VARCHAR NOT NULL,
+    balance NUMERIC(10, 2) NOT NULL
+);
+
+
+-- ============================================================
+-- INSERTAR DATOS INICIALES
+-- ============================================================
+
+INSERT INTO customers (fname, lname, balance)
+VALUES
+    ('Juan', 'Santana', 10000),
+    ('Pablo', 'Sánchez', 500),
+    ('María', 'Sosa', 500);
+
+
+-- ============================================================
+-- VERIFICAR DATOS INICIALES
+-- ============================================================
+
+SELECT *
+FROM customers
+ORDER BY id_user;
+
+
+-- ============================================================
+-- PARTE 1: FUNCIÓN capturar_balance
+-- ============================================================
+
+CREATE OR REPLACE FUNCTION capturar_balance(p_id_user INTEGER)
+RETURNS NUMERIC
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    current_balance NUMERIC;
+BEGIN
+
+    SELECT balance
+    INTO current_balance
+    FROM customers
+    WHERE id_user = p_id_user;
+
+    -- Validar si el usuario no existe
+    IF current_balance IS NULL THEN
+        RAISE EXCEPTION 'Este usuario no existe';
+    END IF;
+
+    RETURN current_balance;
+
+END;
+$$;
+
+
+-- ============================================================
+-- PRUEBA 1: CONSULTAR BALANCE DE JUAN
+-- ============================================================
+
+SELECT capturar_balance(1);
+
+
+-- ============================================================
+-- PRUEBA 2: CONSULTAR BALANCE DE PABLO
+-- ============================================================
+
+SELECT capturar_balance(2);
+
+
+-- ============================================================
+-- PRUEBA 3: USUARIO INEXISTENTE
+-- Esta consulta debe generar un error.
+-- ============================================================
+
+SELECT capturar_balance(99);
+
+
+-- ============================================================
+-- PARTE 2: PROCEDIMIENTO DE TRANSFERENCIA
+-- ============================================================
+
+CREATE OR REPLACE PROCEDURE transferir_dinero(
+    origin INTEGER,
+    destination INTEGER,
+    amount NUMERIC
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    origin_balance NUMERIC;
+    destination_balance NUMERIC;
+BEGIN
+
+    -- Obtener balance del usuario origen
+    SELECT balance
+    INTO origin_balance
+    FROM customers
+    WHERE id_user = origin;
+
+    -- Validar usuario origen
+    IF origin_balance IS NULL THEN
+        RAISE EXCEPTION 'El usuario origen no existe';
+    END IF;
+
+
+    -- Obtener balance del usuario destino
+    SELECT balance
+    INTO destination_balance
+    FROM customers
+    WHERE id_user = destination;
+
+    -- Validar usuario destino
+    IF destination_balance IS NULL THEN
+        RAISE EXCEPTION 'El usuario destino no existe';
+    END IF;
+
+
+    -- Validar que el monto sea mayor que cero
+    IF amount <= 0 THEN
+        RAISE EXCEPTION 'El monto debe ser mayor que cero';
+    END IF;
+
+
+    -- Validar fondos suficientes
+    IF origin_balance < amount THEN
+        RAISE EXCEPTION 'Fondos insuficientes';
+    END IF;
+
+
+    -- Descontar dinero del usuario origen
+    UPDATE customers
+    SET balance = balance - amount
+    WHERE id_user = origin;
+
+
+    -- Acreditar dinero al usuario destino
+    UPDATE customers
+    SET balance = balance + amount
+    WHERE id_user = destination;
+
+
+    -- Mensaje de confirmación
+    RAISE NOTICE 'Transferencia realizada correctamente';
+
+END;
+$$;
+
+
+-- ============================================================
+-- PARTE 3: PRUEBAS DEL PROCEDIMIENTO
+-- ============================================================
+
+
+-- ============================================================
+-- PRUEBA 4: BALANCES ANTES DE LA TRANSFERENCIA
+-- ============================================================
+
+SELECT *
+FROM customers
+ORDER BY id_user;
+
+
+-- ============================================================
+-- PRUEBA 5: TRANSFERENCIA EXITOSA
+-- Juan (ID 1) transfiere 1000 a Pablo (ID 2)
+-- ============================================================
+
+CALL transferir_dinero(1, 2, 1000);
+
+
+-- ============================================================
+-- PRUEBA 6: VERIFICAR BALANCES DESPUÉS DE LA TRANSFERENCIA
+-- ============================================================
+
+SELECT *
+FROM customers
+ORDER BY id_user;
+
+
+-- ============================================================
+-- PRUEBA 7: FONDOS INSUFICIENTES
+-- Pablo tiene 1500 e intenta transferir 2000
+-- Esta consulta debe generar un error.
+-- ============================================================
+
+CALL transferir_dinero(2, 1, 2000);
+
+
+-- ============================================================
+-- PRUEBA 8: USUARIO ORIGEN INEXISTENTE
+-- ============================================================
+
+CALL transferir_dinero(99, 1, 500);
+
+
+-- ============================================================
+-- PRUEBA 9: USUARIO DESTINO INEXISTENTE
+-- ============================================================
+
+CALL transferir_dinero(1, 99, 500);
+
+
+-- ============================================================
+-- PRUEBA 10: MONTO INVÁLIDO
+-- ============================================================
+
+CALL transferir_dinero(1, 2, -100);
+
+
+-- ============================================================
+-- VERIFICACIÓN FINAL DE LOS BALANCES
+-- ============================================================
+
+SELECT *
+FROM customers
+ORDER BY id_user;
